@@ -16,7 +16,7 @@ No third-party dependencies — Swift and Apple frameworks, built with SwiftPM. 
 
 ## Making changes
 
-- `main` is protected: branch → PR. There is no CI on pull requests, so run `swift test` locally and include the result. For release-sensitive changes, also run `make build UNIVERSAL=1`, which compiles both architectures as the release workflow does.
+- `main` is protected: branch → PR. Run `swift test` locally and include the result. PR CI runs the tests and `make build UNIVERSAL=1` on the release toolchain; documentation-only PRs skip the macOS and Windows jobs. For release-sensitive changes, run the universal build locally as well.
 - Look at [`good first issue`](https://github.com/Kelvanic/deckle/labels/good%20first%20issue) for curated starting points, or open a [Discussion](https://github.com/Kelvanic/deckle/discussions) before larger work so we agree on direction first.
 - Code style: match what's around you. Comments explain *constraints*, not what the next line does.
 - One feature or fix per PR. Include screenshots for UI changes.
@@ -28,10 +28,11 @@ No third-party dependencies — Swift and Apple frameworks, built with SwiftPM. 
 - `OverlayWindow`/`OverlayController` — one click-through window per display; the texture is a CALayer pattern color (retained-mode — nothing renders per frame).
 - `AppState` — all settings, persisted to UserDefaults. `MenuView` and its child views — the menu bar popover UI.
 - `PaperMill` — custom paper editing, import, and export. `URLCommands` — the `deckle://` automation surface. `UpdateManager` — GitHub release updates.
+- `windows/` — the Windows preview, a Rust port of the core. Run `cargo test` there; see [its README](windows/README.md).
 
 ## Releases
 
-The maintainer tags `vX.Y.Z`; CI then runs the tests, builds a universal DMG, signs it with a Developer ID, notarizes and staples it, and publishes it with a SHA-256 checksum. The app notices the new release and offers **Update** in the menu, or installs it automatically if the user turned that on.
+The maintainer tags `vX.Y.Z`; CI then runs the tests, builds a universal DMG, signs it with a Developer ID, notarizes and staples it, and publishes it with a SHA-256 checksum. The unsigned Windows preview executable is added to the same release. The app notices the new release and offers **Update** in the menu, or installs it automatically if the user turned that on.
 
 ## License
 

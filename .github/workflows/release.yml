@@ -9,9 +9,9 @@ permissions:
 
 jobs:
   release:
-    runs-on: macos-14
+    runs-on: macos-15
     env:
-      DEVELOPER_DIR: /Applications/Xcode_15.4.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
       # Signing + notarization activate only when the repo has these secrets;
       # otherwise the build falls back to an ad-hoc signature (still installs,
       # but shows Gatekeeper's "unverified developer" prompt).
@@ -72,3 +72,29 @@ jobs:
             dist/Deckle-*.dmg
             dist/Deckle.dmg.sha256
           generate_release_notes: true
+
+  # The Windows preview ships beside the DMG. It runs after the macOS job so
+  # the release already exists, and a Windows failure cannot hold the DMG back.
+  windows:
+    needs: release
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build
+        working-directory: windows
+        run: cargo build --release --locked
+
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          EXE="Deckle-${GITHUB_REF_NAME#v}-windows-x64.exe"
+          mkdir dist
+          cp windows/target/release/deckle.exe "dist/$EXE"
+          cd dist
+          sha256sum "$EXE" | tee Deckle-windows.exe.sha256
+          gh release upload "$GITHUB_REF_NAME" "$EXE" Deckle-windows.exe.sha256

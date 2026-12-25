@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Deckle is a focused macOS menu-bar app that overlays deterministic paper texture on every display. Keep it small, native, energy-efficient, and compatible with macOS 13.
+Deckle is a focused macOS menu-bar app that overlays deterministic paper texture on every display. Keep it small, native, energy-efficient, and compatible with macOS 13. A Windows preview of the core lives in `windows/`; see [Windows port](#windows-port).
 
 ## Project facts
 
@@ -25,9 +25,9 @@ make build UNIVERSAL=1              # arm64 + x86_64 release compile
 make dmg                            # Local DMG
 ```
 
-Before shipping a code change, run `swift test`. For release-sensitive changes, also run `make build UNIVERSAL=1`: the release workflow uses Xcode 15.4 and builds both architectures, which can expose actor-isolation errors that a local single-architecture build misses.
+Before shipping a code change, run `swift test`. For release-sensitive changes, also run `make build UNIVERSAL=1`: a universal release build can expose actor-isolation errors that a local single-architecture build misses.
 
-`.github/workflows/ci.yml` runs the same checks on Xcode 15.4 for every PR and push to `main`; a newer local toolchain can accept code it rejects. A common case: inside a `[weak self]` callback, give the hop its own capture — `Task { @MainActor [weak self] in self?.work() }` — because Xcode 15 rejects `self?` from the outer closure as a captured `var`.
+CI and releases use `macos-15` with Xcode 16.4. `.github/workflows/ci.yml` runs on every PR and push to `main`; its `changes` job skips the macOS job for changes confined to docs, Markdown, or `windows/`, and the Windows job unless `windows/` changed. Any workflow change runs both. `retry-unstarted.yml` re-runs jobs that GitHub cancelled because no hosted runner picked them up; it acts only once the file is on the default branch. Keep source compatible with Swift 5.9: inside a `[weak self]` callback, give the hop its own capture — `Task { @MainActor [weak self] in self?.work() }` — because Xcode 15 rejects `self?` from the outer closure as a captured `var`.
 
 ## Source map
 
@@ -69,9 +69,10 @@ Before shipping a code change, run `swift test`. For release-sensitive changes, 
   - Do not add wall-clock reads, system randomness, or `hashValue`.
 - Pet animation is one ~30 Hz timer updating retained layer transforms and a small window frame. Stop it when pets are off/hidden, the display sleeps, or the session is inactive; under Reduce Motion or Low Power Mode the pet stays visible but settles into a grounded still pose. Do not render textures or rebuild artwork per frame.
 - Every pet layer is canvas-sized with an explicit pivot, so all paths share one canvas space and anchor rotations work.
+- Pet volume comes from `PetArtwork.piece`/`fanPiece`: a soft `shadowPath` cast shadow plus `volume(_:)` form shading — translucent bands built at build time by subtracting the path from copies slid along `PetArtwork.light`. No masks, filters, or gradients. The shading layer has `zPosition` 1 so details added later sit under it; anything that must draw above a piece's shading inside the same group (a nested piece like the tail tip, eye glints, a pupil) needs `zPosition` 2.
 - `PetRig` never writes the host-owned `root` transform; hosts size it with `place(in:)`. Overlays (sleep z's, bubbles) live unflipped in root space.
 - No pose may draw outside the 160 × 120 canvas; `PetArtworkTests` sweeps every mood to enforce it.
-- Keep posture arithmetic in short typed terms (`weigh`). The Xcode 15 release compiler can time out on long literal `CGFloat` expressions.
+- Keep posture arithmetic in short typed terms (`weigh`). Xcode 15 can time out on long literal `CGFloat` expressions.
 
 ### Renderer compatibility and performance
 
@@ -108,7 +109,19 @@ Before shipping a code change, run `swift test`. For release-sensitive changes, 
 - A horizontally scrolling row needs an explicit overflow affordance, and every item in it must be reachable by clicking. The five control tabs fit at 370 points without scrolling; do not add a fade or paging arrow unless they overflow.
 - Preserve stable entry points for New and Import. A dismissible promo card is not sufficient navigation.
 - `MenuDismiss` may dismiss MenuBarExtra/popover content only. It must not order out `NSColorPanel`, `NSStatusBarWindow`, or arbitrary nonactivating panels, and it must never send a generic `performClose:` down the responder chain.
-- AppKit and observable UI singletons are `@MainActor`. Stored callback closures are not automatically actor-isolated under the Xcode 15 release compiler; hop explicitly with `Task { @MainActor in ... }` before calling them.
+- AppKit and observable UI singletons are `@MainActor`. Stored callback closures are not automatically actor-isolated; hop explicitly with `Task { @MainActor in ... }` before calling them.
+
+## Windows port
+
+`windows/` is a self-contained Rust crate (`deckle-windows`). It is a port of the macOS core, not a shared codebase: the Swift app stays the reference.
+
+- Dependencies: `windows-sys` only, and only on Windows. Do not add crates for behavior the standard library or Win32 provides.
+- Everything outside `src/win/` is platform-independent and must keep building and testing on macOS and Linux. Keep Win32 calls inside `src/win/`.
+- `src/papers.rs` mirrors the built-ins in `TexturePreset.swift`. When a built-in's id, seed, or recipe changes, change both.
+- `src/renderer.rs` ports the v4 spectral fiber engine. Keep its constants and the order of every random draw identical to `TextureRenderer.swift`; output need not be byte-identical across platforms.
+- Overlays follow the macOS contract: one click-through, never-activating, topmost window per monitor; render only when visible; keep only the small tile in process memory.
+- Win32 can re-enter the window procedure (the tray menu runs a modal loop). Borrow the app state briefly and never across `TrackPopupMenuEx`.
+- Commands, from `windows/`: `cargo test`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and on non-Windows hosts `cargo clippy --all-targets --target x86_64-pc-windows-msvc -- -D warnings` to type-check `src/win/`. CI runs the first three on `windows-latest`, uploads `deckle.exe`, then runs `scripts/smoke.ps1`. That script launches the app over Notepad, fails unless the overlay and tray windows appear and change the screen, and uploads screenshots. Refresh `docs/windows-*.png` from those screenshots when the Windows UI changes.
 
 ## Testing expectations
 
@@ -154,7 +167,7 @@ UI and AppKit window behavior often lack a useful unit-test seam. For those chan
 - Keep one coherent feature or fix per PR.
 - Include the exact verification commands and results.
 - Include screenshots for UI work.
-- Do not commit `.build/`, `build/`, `dist/`, local preferences, exported private papers, or signing credentials.
+- Do not commit `.build/`, `build/`, `dist/`, `windows/target/`, local preferences, exported private papers, or signing credentials.
 
 ## Releases
 
@@ -165,6 +178,6 @@ Releases are tag-driven through `.github/workflows/release.yml`.
 3. Commit the version bump.
 4. Create an annotated `vX.Y.Z` tag with message `Deckle X.Y.Z`.
 5. Push the commit and tag.
-6. Verify the workflow builds the universal DMG, signs, notarizes, staples, generates the checksum, and publishes both assets. Signing and notarization run only when the Developer ID secrets are configured; without them the workflow publishes an ad-hoc build, which the in-app updater refuses to install.
+6. Verify the workflow builds the universal DMG, signs, notarizes, staples, generates the checksum, and publishes both assets. Signing and notarization run only when the Developer ID secrets are configured; without them the workflow publishes an ad-hoc build, which the in-app updater refuses to install. A second job then builds the unsigned Windows preview and uploads `Deckle-X.Y.Z-windows-x64.exe` with its checksum to the same release.
 
 Never move an already published release tag. If a tag-triggered workflow fails before publishing assets, choose explicitly between correcting the unpublished tag and issuing a new patch version.
